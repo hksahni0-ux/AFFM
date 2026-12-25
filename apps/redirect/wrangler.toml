@@ -1,0 +1,12 @@
+name = "affm-redirect"
+main = "src/index.ts"
+compatibility_date = "2024-10-01"
+
+# Populated by the API whenever a link is created/updated, so the worker
+# can resolve slug -> destination without hitting Postgres on every click.
+kv_namespaces = [
+  { binding = "LINKS", id = "b4240f75955d497fb04bcb7554706f60" }
+]
+
+[vars]
+API_URL = "http://localhost:3001"

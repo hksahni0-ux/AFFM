@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Niche {
+  FINANCE
+  HEALTH
+  BEAUTY
+  SAAS
+  HOME_IMPROVEMENT
+  TRAVEL
+  DATING
+  BABY_CARE
+  SPIRITUAL
+}
+
+enum Network {
+  IMPACT
+  CJ_AFFILIATE
+  RAKUTEN
+  AWIN
+  FLEXOFFERS
+  PARTNERSTACK
+  CLICKBANK
+  AMAZON_ASSOCIATES
+  VCOMMISSION
+  CUELINKS
+}
+
+enum Channel {
+  BLOG
+  PINTEREST
+  EMAIL
+  TIKTOK
+  INSTAGRAM
+}
+
+enum ContentStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+enum CommissionStatus {
+  PENDING
+  APPROVED
+  PAID
+  REVERSED
+}
+
+// A tenant is a single affiliate operation using the platform. There is one
+// tenant today (internal use), but every table is scoped by tenantId so this
+// can become multi-tenant SaaS later without a schema rewrite.
+model Tenant {
+  id         String   @id @default(cuid())
+  name       String
+  clerkOrgId String?  @unique
+  createdAt  DateTime @default(now())
+
+  networkCredentials NetworkCredential[]
+  offers             Offer[]
+  links              AffiliateLink[]
+  commissions        Commission[]
+  contentPieces      ContentPiece[]
+}
+
+// One row per (tenant, network) pair. API keys are stored here; encrypt at
+// the application layer before writing, decrypt on read.
+model NetworkCredential {
+  id        String   @id @default(cuid())
+  tenantId  String
+  network   Network
+  accountId String?
+  apiKey    String?
+  apiSecret String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, network])
+}
+
+// A product/offer pulled from a network's product feed or API.
+model Offer {
+  id            String    @id @default(cuid())
+  tenantId      String
+  network       Network
+  niche         Niche
+  externalId    String
+  title         String
+  destinationUrl String
+  price         Decimal?  @db.Decimal(10, 2)
+  currency      String?
+  imageUrl      String?
+  lastCheckedAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  links  AffiliateLink[]
+
+  @@unique([tenantId, network, externalId])
+  @@index([tenantId, niche])
+}
+
+// A short/tracked link pointing at an offer's destination URL.
+model AffiliateLink {
+  id             String   @id @default(cuid())
+  tenantId       String
+  offerId        String
+  slug           String   @unique
+  destinationUrl String
+  createdAt      DateTime @default(now())
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  offer       Offer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  clicks      ClickEvent[]
+  commissions Commission[]
+  contentPieces ContentPiece[]
+
+  @@index([tenantId])
+}
+
+model ClickEvent {
+  id         String   @id @default(cuid())
+  linkId     String
+  tenantId   String
+  occurredAt DateTime @default(now())
+  country    String?
+  userAgent  String?
+
+  link AffiliateLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([linkId, occurredAt])
+  @@index([tenantId, occurredAt])
+}
+
+model Commission {
+  id         String           @id @default(cuid())
+  tenantId   String
+  linkId     String?
+  network    Network
+  amount     Decimal          @db.Decimal(10, 2)
+  currency   String           @default("USD")
+  status     CommissionStatus @default(PENDING)
+  occurredAt DateTime
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  link   AffiliateLink? @relation(fields: [linkId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, network, status])
+}
+
+model ContentPiece {
+  id          String        @id @default(cuid())
+  tenantId    String
+  niche       Niche
+  channel     Channel
+  title       String
+  body        String
+  status      ContentStatus @default(DRAFT)
+  linkId      String?
+  publishedAt DateTime?
+  createdAt   DateTime      @default(now())
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  link   AffiliateLink? @relation(fields: [linkId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, niche, status])
+}
